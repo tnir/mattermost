@@ -472,9 +472,12 @@
         - system
       summary: Update configuration
       description: >
-        Submit a new configuration for the server to use. As of server version
-        4.8, the `PluginSettings.EnableUploads` setting cannot be modified by
-        this endpoint.
+        Submit a new configuration for the server to use. The
+        `PluginSettings.EnableUploads`, `PluginSettings.SignaturePublicKeyFiles`,
+        `ImportSettings.Directory` and `PluginSettings.MarketplaceURL` settings
+        cannot be modified by this endpoint, and any new values submitted for
+        them are ignored. `PluginSettings.MarketplaceURL` can only be changed
+        while `PluginSettings.EnableUploads` is enabled on the server.
 
         Note that the parameters that aren't set in the configuration that you
         provide will be reset to default values. Therefore, if you want to
@@ -578,9 +581,12 @@
         - system
       summary: Patch configuration
       description: >
-        Submit configuration to patch. As of server version 4.8, the
-        `PluginSettings.EnableUploads` setting cannot be modified by this
-        endpoint.
+        Submit configuration to patch. The `PluginSettings.EnableUploads`,
+        `PluginSettings.SignaturePublicKeyFiles`, `ImportSettings.Directory` and
+        `PluginSettings.MarketplaceURL` settings cannot be modified by this
+        endpoint, and a patch that would change any of them is rejected with a
+        `403`. `PluginSettings.MarketplaceURL` can only be changed while
+        `PluginSettings.EnableUploads` is enabled on the server.
 
         ##### Permissions
 
