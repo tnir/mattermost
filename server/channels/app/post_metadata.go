@@ -1052,7 +1052,15 @@ func (a *App) containsPermalink(rctx request.CTX, post *model.Post) bool {
 	if link == "" {
 		return false
 	}
-	return looksLikeAPermalink(link, a.GetSiteURL())
+	return looksLikeAPermalink(resolveMetadataURL(link, a.GetSiteURL()), a.GetSiteURL())
+}
+
+// contextKeyInsidePermalinkPreview is set while preparing a post to be shown inside a permalink preview.
+type contextKeyInsidePermalinkPreview struct{}
+
+func isInsidePermalinkPreview(rctx request.CTX) bool {
+	ctx := rctx.Context()
+	return ctx != nil && ctx.Value(contextKeyInsidePermalinkPreview{}) != nil
 }
 
 // filterSVGImage filters out SVG images (MM-67372).
@@ -1079,6 +1087,10 @@ func (a *App) getLinkMetadata(rctx request.CTX, requestURL string, timestamp int
 
 	// If it's an embedded image, nothing to do.
 	if strings.HasPrefix(strings.ToLower(requestURL), "data:image/") {
+		return nil, nil, nil, nil
+	}
+
+	if isInsidePermalinkPreview(rctx) && looksLikeAPermalink(requestURL, a.GetSiteURL()) {
 		return nil, nil, nil, nil
 	}
 
@@ -1164,7 +1176,8 @@ func (a *App) getLinkMetadataForPermalink(rctx request.CTX, requestURL string) (
 		permalink = &model.Permalink{PreviewPost: model.NewPreviewPost(referencedPost, referencedTeam, referencedChannel)}
 	} else {
 		// referencedPost does not contain a permalink: we get its metadata
-		referencedPostWithMetadata := a.PreparePostForClientWithEmbedsAndImages(rctx, referencedPost, &model.PreparePostForClientOpts{
+		nestedContext := rctx.WithContext(context.WithValue(rctx.Context(), contextKeyInsidePermalinkPreview{}, true))
+		referencedPostWithMetadata := a.PreparePostForClientWithEmbedsAndImages(nestedContext, referencedPost, &model.PreparePostForClientOpts{
 			IncludePriority: true,
 		})
 		permalink = &model.Permalink{PreviewPost: model.NewPreviewPost(referencedPostWithMetadata, referencedTeam, referencedChannel)}

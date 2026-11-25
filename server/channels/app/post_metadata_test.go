@@ -1088,6 +1088,116 @@ func TestPreparePostForClient(t *testing.T) {
 		preview2 := firstEmbed2.Data.(*model.PreviewPost)
 		require.Equal(t, referencedPost.Id, preview2.PostID)
 	})
+
+	t.Run("permalink preview of a post with a non-canonical permalink is not expanded", func(t *testing.T) {
+		th := setup(t)
+
+		th.App.UpdateConfig(func(cfg *model.Config) {
+			*cfg.ServiceSettings.SiteURL = "http://mymattermost.com"
+		})
+
+		th.Context.Session().UserId = th.BasicUser.Id
+
+		post, _, err := th.App.CreatePost(th.Context, &model.Post{
+			UserId:    th.BasicUser.Id,
+			ChannelId: th.BasicChannel.Id,
+			Message:   "hello world",
+		}, th.BasicChannel, model.CreatePostFlags{SetOnline: true})
+		require.Nil(t, err)
+		post.Metadata.Embeds = nil
+
+		// Non-canonical self-referencing permalink: uppercase scheme and dot segments.
+		selfLink := fmt.Sprintf("HTTP%s/%s/../%s/pl/%s", strings.TrimPrefix(*th.App.Config().ServiceSettings.SiteURL, "http"), th.BasicTeam.Name, th.BasicTeam.Name, post.Id)
+
+		post.Message = selfLink
+		updatedPost, _, err := th.App.UpdatePost(th.Context, post, &model.UpdatePostOptions{SafeUpdate: true})
+		require.Nil(t, err)
+
+		firstEmbed := updatedPost.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview := firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, post.Id, preview.PostID)
+		assert.Nil(t, preview.Post.Metadata)
+		assert.Equal(t, post.Id, updatedPost.GetProp(model.PostPropsPreviewedPost))
+
+		storedPost, err := th.App.GetSinglePost(th.Context, post.Id, false)
+		require.Nil(t, err)
+		storedPost.Metadata = nil
+
+		clientPost := th.App.PreparePostForClientWithEmbedsAndImages(th.Context, storedPost, &model.PreparePostForClientOpts{})
+		firstEmbed = clientPost.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview = firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, post.Id, preview.PostID)
+		assert.Nil(t, preview.Post.Metadata)
+	})
+
+	t.Run("posts mutually referencing each other via non-canonical permalinks do not recurse", func(t *testing.T) {
+		th := setup(t)
+
+		th.App.UpdateConfig(func(cfg *model.Config) {
+			*cfg.ServiceSettings.SiteURL = "http://mymattermost.com"
+		})
+
+		th.Context.Session().UserId = th.BasicUser.Id
+
+		postA, _, err := th.App.CreatePost(th.Context, &model.Post{
+			UserId:    th.BasicUser.Id,
+			ChannelId: th.BasicChannel.Id,
+			Message:   "post A",
+		}, th.BasicChannel, model.CreatePostFlags{SetOnline: true})
+		require.Nil(t, err)
+		postA.Metadata.Embeds = nil
+
+		linkToA := fmt.Sprintf("%s/%s/../%s/pl/%s", *th.App.Config().ServiceSettings.SiteURL, th.BasicTeam.Name, th.BasicTeam.Name, postA.Id)
+		postB, _, err := th.App.CreatePost(th.Context, &model.Post{
+			UserId:    th.BasicUser.Id,
+			ChannelId: th.BasicChannel.Id,
+			Message:   linkToA,
+		}, th.BasicChannel, model.CreatePostFlags{SetOnline: true})
+		require.Nil(t, err)
+
+		firstEmbed := postB.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview := firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, postA.Id, preview.PostID)
+		require.NotNil(t, preview.Post.Metadata)
+		assert.Empty(t, preview.Post.Metadata.Embeds)
+
+		linkToB := fmt.Sprintf("HTTP%s/%s/./pl/%s", strings.TrimPrefix(*th.App.Config().ServiceSettings.SiteURL, "http"), th.BasicTeam.Name, postB.Id)
+		postA.Message = linkToB
+		updatedPostA, _, err := th.App.UpdatePost(th.Context, postA, &model.UpdatePostOptions{SafeUpdate: true})
+		require.Nil(t, err)
+
+		firstEmbed = updatedPostA.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview = firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, postB.Id, preview.PostID)
+		assert.Nil(t, preview.Post.Metadata)
+
+		storedPostA, err := th.App.GetSinglePost(th.Context, postA.Id, false)
+		require.Nil(t, err)
+		storedPostA.Metadata = nil
+
+		clientPostA := th.App.PreparePostForClientWithEmbedsAndImages(th.Context, storedPostA, &model.PreparePostForClientOpts{})
+		firstEmbed = clientPostA.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview = firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, postB.Id, preview.PostID)
+		assert.Nil(t, preview.Post.Metadata)
+
+		storedPostB, err := th.App.GetSinglePost(th.Context, postB.Id, false)
+		require.Nil(t, err)
+		storedPostB.Metadata = nil
+
+		clientPostB := th.App.PreparePostForClientWithEmbedsAndImages(th.Context, storedPostB, &model.PreparePostForClientOpts{})
+		firstEmbed = clientPostB.Metadata.Embeds[0]
+		require.Equal(t, model.PostEmbedPermalink, firstEmbed.Type)
+		preview = firstEmbed.Data.(*model.PreviewPost)
+		require.Equal(t, postA.Id, preview.PostID)
+		// Post A itself now contains a permalink, so it is not expanded.
+		assert.Nil(t, preview.Post.Metadata)
+	})
 }
 
 func TestPreparePostForClientWithImageProxy(t *testing.T) {
@@ -3625,6 +3735,27 @@ func TestContainsPermalink(t *testing.T) {
 				Message: fmt.Sprintf("%s/private-core/pl/dppezk51jp8afbhwxf1jpag66r", siteURLWithSubpath),
 			},
 			Expected: true,
+		},
+		{
+			Description: "contains a permalink with an uppercase scheme",
+			Post: &model.Post{
+				Message: fmt.Sprintf("HTTP%s/private-core/pl/dppezk51jp8afbhwxf1jpag66r", strings.TrimPrefix(siteURLWithSubpath, "http")),
+			},
+			Expected: true,
+		},
+		{
+			Description: "contains a permalink with dot path segments",
+			Post: &model.Post{
+				Message: fmt.Sprintf("%s/team/../private-core/pl/dppezk51jp8afbhwxf1jpag66r", siteURLWithSubpath),
+			},
+			Expected: true,
+		},
+		{
+			Description: "does not contain a permalink when dot segments escape the site subpath",
+			Post: &model.Post{
+				Message: fmt.Sprintf("%s/../private-core/pl/dppezk51jp8afbhwxf1jpag66r", siteURLWithSubpath),
+			},
+			Expected: false,
 		},
 		{
 			Description: "does not contain a permalink",
