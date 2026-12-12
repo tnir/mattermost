@@ -256,6 +256,8 @@ jobs:
   # Sharded for fast iteration. Weekly workflow provides regular full coverage.
   test-postgres-normal-fips:
     if: >-
+      github.repository_owner == 'mattermost' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.buildenv.outputs.relevant-changed == 'true' &&
       (contains(github.head_ref, 'fips') || needs.buildenv.outputs.gomod-changed == 'true')
     name: "Postgres FIPS (shard ${{ matrix.shard }})"
@@ -311,6 +313,8 @@ jobs:
       fips-enabled: false
   test-mmctl-fips:
     if: >-
+      github.repository_owner == 'mattermost' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.buildenv.outputs.relevant-changed == 'true' &&
       (contains(github.head_ref, 'fips') || needs.buildenv.outputs.gomod-changed == 'true')
     name: Run mmctl tests (FIPS)
@@ -406,9 +410,8 @@ jobs:
 
   ci-report:
     name: Server CI Report
-    # Skip cleanly (rather than fail) when no relevant Server CI paths
-    # changed, since none of the test jobs it reports on will have run.
-    if: always() && needs.buildenv.outputs.relevant-changed == 'true'
+    # There are no test artifacts if setup failed or no relevant paths changed.
+    if: always() && needs.buildenv.result == 'success' && needs.buildenv.outputs.relevant-changed == 'true'
     permissions:
       contents: read
       actions: read
