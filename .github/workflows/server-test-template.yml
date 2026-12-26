@@ -56,10 +56,9 @@ on:
         type: number
         default: 1
       runner:
-        description: "GitHub-hosted runner label (default: ubuntu-latest-8-cores)"
+        description: "GitHub-hosted runner override; defaults to ubuntu-latest-8-cores upstream and ubuntu-latest on forks"
         required: false
         type: string
-        default: "ubuntu-latest-8-cores"
       race-enabled:
         description: "Run tests with Go race detector (-race)"
         required: false
@@ -82,7 +81,7 @@ permissions:
 jobs:
   test:
     name: ${{ inputs.name }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || (github.repository_owner == 'mattermost' && 'ubuntu-latest-8-cores' || 'ubuntu-latest') }}
     continue-on-error: ${{ inputs.allow-failure }} # Used to avoid blocking PRs in case of flakiness
     env:
       COMPOSE_PROJECT_NAME: ghactions
